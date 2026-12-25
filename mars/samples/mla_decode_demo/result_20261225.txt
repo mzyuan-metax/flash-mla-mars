@@ -1,0 +1,6 @@
+[demo] device: Mars GPU | torch 2.13.1+torch2.13.1-hpcc3.10.2.6
+[demo] bfloat16: b=8 s_q=1 h_q=64 sk=4096 block=64 causal=True -> PASS (cos_out=1.64e-06, cos_lse=1.67e-15)
+[demo] float16: b=8 s_q=1 h_q=64 sk=4096 block=64 causal=True -> PASS (cos_out=2.55e-08, cos_lse=1.44e-15)
+[demo] bfloat16: b=8 s_q=2 h_q=64 sk=4096 block=64 causal=True -> PASS (cos_out=1.65e-06, cos_lse=1.44e-15)
+[demo] bfloat16: b=8 s_q=1 h_q=64 sk=4096 block=16 causal=False -> PASS (cos_out=1.64e-06, cos_lse=1.67e-15)
+[demo] RESULT: ALL PASS

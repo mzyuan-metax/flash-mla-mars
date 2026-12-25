@@ -1,0 +1,24 @@
+# flash-mla-mars Python 依赖（单一事实源，精确版本）
+#
+# 说明：
+# - torch / triton 为 hpcc 构建（wheel 来自 SDK/venv 渠道，非 PyPI 同名包），
+#   版本串含 hpcc 标识；离线真机从 wheelhouse 安装（scripts/install_deps.sh）。
+# - 上游 setup.py 的 install_requires（torch/einops/packaging/ninja）保留原位，
+#   本文件是本项目新增的精确锁定口径。
+
+# --- 运行时（hpcc 构建，非 PyPI） ---
+torch==2.13.1          # hpcc 构建：2.13.1+torch2.13.1-hpcc3.10.2.6
+triton==3.6.0          # hcTriton：3.6.0+mars3.10.2.6
+
+# --- 运行时（PyPI） ---
+einops==0.8.2
+packaging==26.4
+numpy==2.5.5
+
+# --- 构建 ---
+ninja==1.13.2          # 必须可见于 PATH（KI-MLA-01：distutils 回退丢 --offload-arch）
+wheel==0.48.0
+setuptools==84.2.1
+
+# --- 测试 ---
+pytest==9.2.0
