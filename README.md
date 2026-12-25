@@ -1,69 +1,154 @@
 # flash-mla-mars
 
-## 概述
+[中文版](README_CN.md)
 
-FlashMLA 是 MLA（Multi-head Latent Attention）的高效解码 kernel 库，为paged-KV 缓存组织的大模型推理提供高性能 MLA 解码注意力。本仓库是其 Mars HTHPCC（hpcc）源码移植版：保持 FlashMLA 算法与接口（`get_mla_metadata` / `flash_mla_with_kvcache`），完成到 hpcc 工具链（`htcc` 编译器 + `cu-bridge` CUDA 兼容层）的适配，并已在真实 Mars GPU 上完成编译与功能验证。
+## 1. 概述
 
-> 上游源：[deepseek-ai/FlashMLA](https://github.com/deepseek-ai/FlashMLA)（MIT）。
-> **Mars 版本**：`flash-mla1.0.1-hpcc3.10.2.6` ——
-> 本仓发布版本标识；其余版本线信息见 tags 与 [AGENTS.md](AGENTS.md)。
+FlashMLA is DeepSeek's library of optimized MLA (Multi-head Latent Attention)
+decode kernels, powering inference of DeepSeek-V3/R1-style models with
+paged-KV-cache organization. This repository is its Mars HTHPCC (hpcc) source
+port: it keeps the FlashMLA algorithm and Python interfaces
+(`get_mla_metadata` / `flash_mla_with_kvcache` / `flash_mla_sparse_fwd`), and
+carries the implementation on the FlashAttention-2 (2.6.3) kernel base +
+hctlass (the CUTLASS port of the SDK), adapted to the hpcc toolchain
+(`htcc` compiler + `cu-bridge` CUDA compatibility layer) and verified on real
+Mars GPUs.
 
-## 特性
+> Upstream: [deepseek-ai/FlashMLA](https://github.com/deepseek-ai/FlashMLA) (MIT).
+> This port's source baseline is the FlashAttention-2 2.6.3 + hctlass lineage
+> of that project; see [AGENTS.md](AGENTS.md) and `mars/docs/PORT-DIFF.md`.
+
+### Versions
+
+| Branch | Upstream version | Highlights |
+|---|---|---|
+| `main` | 1.0.1 | MLA paged-KV decode kernels (dense + sparse), fp16/bf16, MTP ≥ 1, paged kvcache block size = 2^n; real-card functional verification complete |
+
+## 2. 特性
 
 **支持**：
-- MLA 解码 kernel：paged-KV 解码注意力，KV cache 以 paged block（block size 2^n）组织
-- `get_mla_metadata` / `flash_mla_with_kvcache` Python 接口（与上游一致）
-- fp16 / bf16 激活（真卡验证均覆盖）
-- causal / varlen 模式、多种 block size
-- `csrc/` 自带 vendored hctlass（SDK 的 CUTLASS 移植库），构建无需外部下载
+
+- MLA decode kernels with paged KV cache (block size = 2^n, n ≥ 0; verified 1/4/16/64/128/256)
+- Dense paged-KV decode forward (`flash_mla_with_kvcache`), fp16 and bf16
+- Sparse decode (`flash_mla_with_kvcache` with `indices`: physical-row top-k selection, -1 = invalid)
+- Sparse prefill (`flash_mla_sparse_fwd`, bf16 only)
+- Multi-Token Prediction (MTP) ≥ 1 (s_q = 1/2/4 verified)
+- causal / varlen modes; page-table permutation invariance; tail partial blocks; NaN padding beyond `cache_seqlens` never read
+- Tile-scheduler metadata API (`get_mla_metadata`, incl. legacy deprecated call form)
+- Vendored hctlass in `csrc/` — no external download needed to build
 
 **不支持 / 已知限制**：
-- 仅解码（decode）路径；prefill 通用注意力请使用 FlashAttention 系（flash-attention-mars）
-- 无 fp8 / int8 权重量化路径（未纳入、未实测）
-- `.gitmodules` 的 NVIDIA cutlass 条目为遗留占位，未参与构建
 
-**分支与版本特性**：
+- Decode-only path; for general prefill attention use the FlashAttention family ([flash-attention-mars](https://github.com/mzyuan-metax/flash-attention-mars))
+- No backward pass (upstream lineage is inference-forward only)
+- No fp8/int8 KV cache path (explicitly rejected by the API; baseline-generation feature surface)
+- Sparse prefill is bf16-only (upstream instantiates bf16 only)
+- Context-parallel (`cp_world_size` > 1) functional path not verified (single-card environment; argument guards verified)
+- The `.gitmodules` NVIDIA cutlass entry is a legacy placeholder, unused by the build
 
-| 分支 | 版本 | 特性要点 |
-|---|---|---|
-| `main` | 1.0.1 | 当前基线：MLA paged-KV 解码 kernel，真卡功能验证通过 |
+## 3. 功能
 
-## 编译
+Core capabilities:
 
-前置条件：HPCC SDK（`htcc` + `cu-bridge` + hcblas/hcruntime/hctlass）与 hpcc 平台 torch；编译链经 cu-bridge（`nvcc→cucc→htcc`），完整环境与构建变量见 AGENTS.md。
+- High-performance MLA decode attention over paged KV caches for LLM inference
+  (DeepSeek-V3/R1-style latent attention: d_qk = 576 absorbed latent, d_v = 512)
+- Token-level sparse attention (DSA-style) for both decode and prefill
+- Split-KV scheduling with tile-scheduler metadata for long-context decode
 
-```bash
-python setup.py install    # 或 python setup.py bdist_wheel
+**测试覆盖情况**（清单见 [mars/reports/](mars/reports/)；复现 `bash mars/tests/run_all.sh`）：
+
+- 算子：6/9 支持（66.7%）——dense/sparse decode fp16+bf16、sparse prefill bf16、
+  tile 调度元数据真卡对拍全过（vs fp32 torch 参考 cos_diff < 1e-5）；不支持项为
+  上游谱系功能面（sparse prefill fp16、backward、fp8 kvcache），无平台能力缺口
+- 函数 API：7/12 支持（58.3%）——公开三入口（含 legacy 弃用面、sparse 面、参数
+  契约守卫）真卡全过；不支持项为 fp8/CP 功能路径/接口预留参数（原因逐条见清单）
+
+## 4. 提示词
+
+```text
+On a Mars HTHPCC real card, build and verify flash-mla-mars:
+1. Env: export HPCC_PATH before importing torch; CUDA_HOME -> cu-bridge wrapper
+   dir; hpcc torch/triton in venv; ninja MUST be on PATH.
+2. Build: cd FlashMLA && python setup.py bdist_wheel (taskset -c 0-7 nice -n 10,
+   MAX_JOBS=8; nohup setsid + log polling for the heavy hctlass TUs).
+3. Install: pip install --no-deps dist/flash_mla-*.whl
+4. Verify: bash mars/tests/run_all.sh (GPU lock + ops/API/env suites).
+Pass criteria: cos_diff < 1e-5 vs fp32 torch reference (out & lse); NaN padding
+never leaks; runner all green. Details: mars/QUICK_START.md, mars/PROMPT.md.
 ```
 
-完整构建环境、依赖与实机注意事项见 [AGENTS.md](AGENTS.md)。
+完整版与约束见 [mars/PROMPT.md](mars/PROMPT.md)。
 
-## 验证
+## 5. 编译
 
 ```bash
-python tests/test_flash_mla.py
+export HPCC_PATH=/opt/hpcc
+export CUDA_HOME=$HPCC_PATH/tools/cu-bridge   # or a cu-bridge wrapper dir (bin/nvcc, bin/gnu -> cucc)
+export PYTORCH_NVCC=$CUDA_HOME/bin/nvcc
+export HPCC_CLANG_PATH=$HPCC_PATH/htgpu_llvm/bin
+export LD_LIBRARY_PATH=$HPCC_PATH/lib:$HPCC_PATH/htgpu_llvm/lib:$HPCC_PATH/ompi/lib:$LD_LIBRARY_PATH
+export PATH=$HOME/fa-venv/bin:$PATH          # ninja must be visible (else distutils fallback loses --offload-arch)
+cd FlashMLA && python setup.py bdist_wheel
+pip install --no-deps dist/flash_mla-*.whl
 ```
 
-测试条件：Mars GPU 真卡；`flash_mla` 对比参考 SDPA 实现，bf16/fp16 多 shape（causal/varlen、多 block size）在精度内一致；逐项测试数据见 [AGENTS.md](AGENTS.md)。
+详细环境、坑与排错见 [mars/QUICK_START.md](mars/QUICK_START.md)；依赖见第 8 节。
 
-## 运行
+## 6. 验证
 
-安装后在 Python 中调用 `flash_mla` 包接口：
+```bash
+bash mars/tests/run_all.sh        # one-click: env probe + ops + API suites (GPU1 + flock)
+python tests/test_flash_mla.py    # upstream full checkin grid (long)
+```
+
+测试条件与逐项数据见 [AGENTS.md](AGENTS.md) 与 [mars/reports/](mars/reports/)。
+
+## 7. 运行（Demo）
+
+```bash
+CUDA_VISIBLE_DEVICES=1 python mars/samples/mla_decode_demo/demo_mla_decode.py
+```
 
 ```python
 from flash_mla import get_mla_metadata, flash_mla_with_kvcache
+
+tile_scheduler_metadata, num_splits = get_mla_metadata(
+    cache_seqlens, s_q * h_q // h_kv, h_kv)
+out, lse = flash_mla_with_kvcache(
+    q, kvcache, block_table, cache_seqlens, dv,
+    tile_scheduler_metadata, num_splits, causal=True)
 ```
 
-- Demo 案例：`benchmark/bench_flash_mla.py`（性能基准）
-- 模型：kernel 库，面向 MLA 解码场景；模型级验证未单独记录，详见 [AGENTS.md](AGENTS.md)
-- 算子性能：基准脚本见 `benchmark/`；验证数据与已知限制见 [AGENTS.md](AGENTS.md)
+Demo 案例清单见 [mars/samples/README.md](mars/samples/README.md)；详细运行说明见
+[mars/QUICK_START.md](mars/QUICK_START.md)。
 
-## Release 情况
+## 8. Requirements
 
-各版本以 tag 发布（源码发布，wheel 由 setup.py 构建产出）；见 [Releases](../../releases) 页。
-许可与引用：见 [LICENSE](LICENSE)（MIT）。FlashMLA 算法谱系 © DeepSeek；上游出处 [deepseek-ai/FlashMLA](https://github.com/deepseek-ai/FlashMLA)，灵感来源 [FlashAttention](https://github.com/Dao-AILab/flash-attention) 与 CUTLASS。
+- **硬件**：Mars GPU
+- **软件门槛**：HTHPCC SDK ≥ 3.10.2（htcc + cu-bridge + hcblas/hcruntime；驱动前置）
+- **关键依赖**：
 
-## Disclaimer / 免责声明
+| 依赖 | 版本 | 说明 |
+|---|---|---|
+| PyTorch (hpcc build) | 2.13 | hpcc 工具链 wheel 渠道 |
+| Triton (hcTriton) | 3.6 | hpcc 工具链 wheel 渠道 |
+| Python | 3.12 | — |
+| einops / packaging / ninja / wheel | 见依赖文件 | 构建与运行 |
+| pytest | 见依赖文件 | 测试 |
+
+依赖单一事实源：[mars/requirements.txt](mars/requirements.txt)；离线安装脚本：
+[mars/scripts/install_deps.sh](mars/scripts/install_deps.sh)。hctlass 已 vendored
+于 `csrc/hctlass/`，构建无需外部下载。
+
+## 9. Release 情况
+
+各版本以 tag 发布（源码发布，wheel 由 setup.py 构建产出）；见
+[Releases](https://github.com/mzyuan-metax/flash-mla-mars/releases) 页。
+许可与引用：[LICENSE](LICENSE)（MIT）。FlashMLA 算法谱系 © DeepSeek；上游出处
+[deepseek-ai/FlashMLA](https://github.com/deepseek-ai/FlashMLA)，灵感来源
+[FlashAttention](https://github.com/Dao-AILab/flash-attention) 与 CUTLASS。
+
+## 免责声明
 
 本仓库代码基于上游开源项目适配修改，仅供研究测试使用。运行产生的任何系统异常、GPU 硬件损坏、数据丢失等风险，均由使用者自行承担，仓库维护者不承担相关责任。使用即表示同意本声明。联系邮箱：labelnet@foxmail.com。
 
