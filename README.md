@@ -2,19 +2,22 @@
 
 [中文版](README_CN.md)
 
-## 1. 概述
+## 1. Overview
 
 FlashMLA is DeepSeek's library of optimized MLA (Multi-head Latent Attention)
 decode kernels, powering inference of DeepSeek-V3/R1-style models with
 paged-KV-cache organization. This repository is its Mars HTHPCC (hpcc) source
-port: it keeps the FlashMLA algorithm and Python interfaces
-(`get_mla_metadata` / `flash_mla_with_kvcache` / `flash_mla_sparse_fwd`), and
-carries the implementation on the FlashAttention-2 (2.6.3) kernel base +
-hctlass (the CUTLASS port of the SDK), adapted to the hpcc toolchain
-(`htcc` compiler + `cu-bridge` CUDA compatibility layer) and verified on real
-Mars GPUs.
+port:
 
-> Upstream: [deepseek-ai/FlashMLA](https://github.com/deepseek-ai/FlashMLA) (MIT).
+1. Keeps the FlashMLA algorithm and Python interfaces
+   (`get_mla_metadata` / `flash_mla_with_kvcache` / `flash_mla_sparse_fwd`).
+2. Carries the implementation on the FlashAttention-2 (2.6.3) kernel base +
+   hctlass (the CUTLASS port of the SDK).
+3. Adapted to the hpcc toolchain (`htcc` compiler + `cu-bridge` CUDA
+   compatibility layer).
+4. Compiled and functionally verified on real Mars GPUs.
+
+> Upstream source: [deepseek-ai/FlashMLA](https://github.com/deepseek-ai/FlashMLA) (MIT).
 > This port's source baseline is the FlashAttention-2 2.6.3 + hctlass lineage
 > of that project; see [AGENTS.md](AGENTS.md) and `mars/docs/PORT-DIFF.md`.
 
@@ -24,46 +27,63 @@ Mars GPUs.
 |---|---|---|
 | `main` | 1.0.1 | MLA paged-KV decode kernels (dense + sparse), fp16/bf16, MTP ≥ 1, paged kvcache block size = 2^n; real-card functional verification complete |
 
-## 2. 特性
+> Version line and release identifiers (incl. SDK version) live in
+> [AGENTS.md](AGENTS.md) and tags; this section records upstream versions only.
 
-**支持**：
+## 2. Features
 
-- MLA decode kernels with paged KV cache (block size = 2^n, n ≥ 0; verified 1/4/16/64/128/256)
+**Supported**:
+
+- MLA decode kernels with paged KV cache (block size = 2^n, n ≥ 0; verified
+  1/4/16/64/128/256)
 - Dense paged-KV decode forward (`flash_mla_with_kvcache`), fp16 and bf16
-- Sparse decode (`flash_mla_with_kvcache` with `indices`: physical-row top-k selection, -1 = invalid)
+- Sparse decode (`flash_mla_with_kvcache` with `indices`: physical-row top-k
+  selection, -1 = invalid)
 - Sparse prefill (`flash_mla_sparse_fwd`, bf16 only)
 - Multi-Token Prediction (MTP) ≥ 1 (s_q = 1/2/4 verified)
-- causal / varlen modes; page-table permutation invariance; tail partial blocks; NaN padding beyond `cache_seqlens` never read
-- Tile-scheduler metadata API (`get_mla_metadata`, incl. legacy deprecated call form)
+- causal / varlen modes; page-table permutation invariance; tail partial
+  blocks; NaN padding beyond `cache_seqlens` never read
+- Tile-scheduler metadata API (`get_mla_metadata`, incl. legacy deprecated
+  call form)
 - Vendored hctlass in `csrc/` — no external download needed to build
 
-**不支持 / 已知限制**：
+**Not supported / known limitations**:
 
-- Decode-only path; for general prefill attention use the FlashAttention family ([flash-attention-mars](https://github.com/mzyuan-metax/flash-attention-mars))
+- Decode-only path; for general prefill attention use the FlashAttention
+  family ([flash-attention-mars](https://github.com/mzyuan-metax/flash-attention-mars))
 - No backward pass (upstream lineage is inference-forward only)
-- No fp8/int8 KV cache path (explicitly rejected by the API; baseline-generation feature surface)
+- No fp8/int8 KV cache path (explicitly rejected by the API;
+  baseline-generation feature surface)
 - Sparse prefill is bf16-only (upstream instantiates bf16 only)
-- Context-parallel (`cp_world_size` > 1) functional path not verified (single-card environment; argument guards verified)
-- The `.gitmodules` NVIDIA cutlass entry is a legacy placeholder, unused by the build
+- Context-parallel (`cp_world_size` > 1) functional path not verified
+  (single-card environment; argument guards verified)
+- The `.gitmodules` NVIDIA cutlass entry is a legacy placeholder, unused by
+  the build
 
-## 3. 功能
+## 3. Functionality
 
 Core capabilities:
 
-- High-performance MLA decode attention over paged KV caches for LLM inference
-  (DeepSeek-V3/R1-style latent attention: d_qk = 576 absorbed latent, d_v = 512)
-- Token-level sparse attention (DSA-style) for both decode and prefill
-- Split-KV scheduling with tile-scheduler metadata for long-context decode
+1. High-performance MLA decode attention over paged KV caches for LLM
+   inference (DeepSeek-V3/R1-style latent attention: d_qk = 576 absorbed
+   latent, d_v = 512)
+2. Token-level sparse attention (DSA-style) for both decode and prefill
+3. Split-KV scheduling with tile-scheduler metadata for long-context decode
 
-**测试覆盖情况**（清单见 [mars/reports/](mars/reports/)；复现 `bash mars/tests/run_all.sh`）：
+**Test coverage** (lists in [mars/reports/](mars/reports/); reproduce with
+`bash mars/tests/run_all.sh`):
 
-- 算子：6/9 支持（66.7%）——dense/sparse decode fp16+bf16、sparse prefill bf16、
-  tile 调度元数据真卡对拍全过（vs fp32 torch 参考 cos_diff < 1e-5）；不支持项为
-  上游谱系功能面（sparse prefill fp16、backward、fp8 kvcache），无平台能力缺口
-- 函数 API：7/12 支持（58.3%）——公开三入口（含 legacy 弃用面、sparse 面、参数
-  契约守卫）真卡全过；不支持项为 fp8/CP 功能路径/接口预留参数（原因逐条见清单）
+1. Operators: 6/9 supported (66.7%) — dense/sparse decode fp16+bf16, sparse
+   prefill bf16, tile-scheduler metadata all pass real-card cross-checks
+   (vs fp32 torch reference cos_diff < 1e-5); unsupported items are
+   upstream-lineage feature surface (sparse prefill fp16, backward, fp8
+   kvcache), no platform capability gap
+2. Function API: 7/12 supported (58.3%) — all three public entry points (incl.
+   legacy deprecated surface, sparse surface, argument-contract guards) pass
+   real-card checks; unsupported items are fp8 / CP functional path /
+   reserved interface parameters (per-item reasons in the list files)
 
-## 4. 提示词
+## 4. Prompt
 
 ```text
 On a Mars HTHPCC real card, build and verify flash-mla-mars:
@@ -77,9 +97,9 @@ Pass criteria: cos_diff < 1e-5 vs fp32 torch reference (out & lse); NaN padding
 never leaks; runner all green. Details: mars/QUICK_START.md, mars/PROMPT.md.
 ```
 
-完整版与约束见 [mars/PROMPT.md](mars/PROMPT.md)。
+Full version and constraints: [mars/PROMPT.md](mars/PROMPT.md).
 
-## 5. 编译
+## 5. Build
 
 ```bash
 export HPCC_PATH=/opt/hpcc
@@ -92,18 +112,20 @@ cd FlashMLA && python setup.py bdist_wheel
 pip install --no-deps dist/flash_mla-*.whl
 ```
 
-详细环境、坑与排错见 [mars/QUICK_START.md](mars/QUICK_START.md)；依赖见第 8 节。
+> Detailed environment, pitfalls and troubleshooting:
+> [mars/QUICK_START.md](mars/QUICK_START.md); dependencies: section 8.
 
-## 6. 验证
+## 6. Verify
 
 ```bash
 bash mars/tests/run_all.sh        # one-click: env probe + ops + API suites (GPU1 + flock)
 python tests/test_flash_mla.py    # upstream full checkin grid (long)
 ```
 
-测试条件与逐项数据见 [AGENTS.md](AGENTS.md) 与 [mars/reports/](mars/reports/)。
+> Test conditions and per-item data: [AGENTS.md](AGENTS.md) and
+> [mars/reports/](mars/reports/).
 
-## 7. 运行（Demo）
+## 7. Run (Demo)
 
 ```bash
 CUDA_VISIBLE_DEVICES=1 python mars/samples/mla_decode_demo/demo_mla_decode.py
@@ -119,36 +141,42 @@ out, lse = flash_mla_with_kvcache(
     tile_scheduler_metadata, num_splits, causal=True)
 ```
 
-Demo 案例清单见 [mars/samples/README.md](mars/samples/README.md)；详细运行说明见
-[mars/QUICK_START.md](mars/QUICK_START.md)。
+> Demo case list: [mars/samples/README.md](mars/samples/README.md); detailed
+> run instructions: [mars/QUICK_START.md](mars/QUICK_START.md).
 
 ## 8. Requirements
 
-- **硬件**：Mars GPU
-- **软件门槛**：HTHPCC SDK ≥ 3.10.2（htcc + cu-bridge + hcblas/hcruntime；驱动前置）
-- **关键依赖**：
+- **Hardware**: Mars GPU
+- **Software baseline**: HTHPCC SDK ≥ 3.10.2 (htcc + cu-bridge +
+  hcblas/hcruntime; driver as prerequisite)
+- **Key dependencies**:
 
-| 依赖 | 版本 | 说明 |
+| Dependency | Version | Notes |
 |---|---|---|
-| PyTorch (hpcc build) | 2.13 | hpcc 工具链 wheel 渠道 |
-| Triton (hcTriton) | 3.6 | hpcc 工具链 wheel 渠道 |
+| PyTorch (hpcc build) | 2.13 | hpcc toolchain wheel channel |
+| Triton (hcTriton) | 3.6 | hpcc toolchain wheel channel |
 | Python | 3.12 | — |
-| einops / packaging / ninja / wheel | 见依赖文件 | 构建与运行 |
-| pytest | 见依赖文件 | 测试 |
+| einops / packaging / ninja / wheel | see dependency file | build & runtime |
+| pytest | see dependency file | testing |
 
-依赖单一事实源：[mars/requirements.txt](mars/requirements.txt)；离线安装脚本：
-[mars/scripts/install_deps.sh](mars/scripts/install_deps.sh)。hctlass 已 vendored
-于 `csrc/hctlass/`，构建无需外部下载。
+> Dependency single source of truth:
+> [mars/requirements.txt](mars/requirements.txt); offline install script:
+> [mars/scripts/install_deps.sh](mars/scripts/install_deps.sh). hctlass is
+> vendored under `csrc/hctlass/` — no external download needed to build.
 
-## 9. Release 情况
+## 9. Release
 
-各版本以 tag 发布（源码发布，wheel 由 setup.py 构建产出）；见
-[Releases](https://github.com/mzyuan-metax/flash-mla-mars/releases) 页。
-许可与引用：[LICENSE](LICENSE)（MIT）。FlashMLA 算法谱系 © DeepSeek；上游出处
-[deepseek-ai/FlashMLA](https://github.com/deepseek-ai/FlashMLA)，灵感来源
-[FlashAttention](https://github.com/Dao-AILab/flash-attention) 与 CUTLASS。
+1. Each version is published as a tag (source release; the wheel is built
+   from source via `setup.py`).
+2. Releases page:
+   [Releases](https://github.com/mzyuan-metax/flash-mla-mars/releases).
+3. License and citation: [LICENSE](LICENSE) (MIT). The FlashMLA algorithm
+   lineage is © DeepSeek; upstream source
+   [deepseek-ai/FlashMLA](https://github.com/deepseek-ai/FlashMLA); inspired
+   by [FlashAttention](https://github.com/Dao-AILab/flash-attention) and
+   CUTLASS.
 
-## 免责声明
+## Disclaimer / 免责声明
 
 本仓库代码基于上游开源项目适配修改，仅供研究测试使用。运行产生的任何系统异常、GPU 硬件损坏、数据丢失等风险，均由使用者自行承担，仓库维护者不承担相关责任。使用即表示同意本声明。联系邮箱：labelnet@foxmail.com。
 
