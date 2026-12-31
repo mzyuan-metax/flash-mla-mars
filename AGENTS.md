@@ -75,6 +75,7 @@ python setup.py install    # 或 python setup.py bdist_wheel
 | 日期 | 场景 | 对象 | 结论 | 命中/误报定性 | 处理 |
 |---|---|---|---|---|---|
 | 2026-12-25 | 推送前全树红线审计（audit.sh 全树模式） | main 增量树（含 mars/ 扩展） | 初扫 FAIL → 清理后 **AUDIT PASS** | 初扫 2 处真命中：`mars/docs/UPSTREAM-TRACK.md` 对上游厂商小节的提法、`mars/docs/PORT-DIFF.md` 引用旧 RTC 宏名（均含禁串子串）——改写为无厂商标识表述后重扫通过；复扫余留命中均为 `mzyuan-metax` org 名（判例库白名单误报，git URL 必含） | 已清理重扫通过；记录于本表 |
+| 2026-12-31 | 推送前全树红线审计 + README 红线自查（对齐令 item 105 批 4） | `docs/readme-align-105`（README 英文默认重写 + CN 同步） | **AUDIT PASS**（全树 + --text + PR 文本） | 粗扫 3 处红线模式逐条定性均误报/豁免：`mzyuan-metax` URL（org 白名单）、`HTHPCC SDK ≥ 3.10.2`（§5.2 例外①最低约束形式）、FA2 2.6.3 与版本表 1.0.1（专有名词含数字 + 上游版本，判例库豁免）；无真命中、零清理 | 已提交 PR（不自行合并），记录于本表 |
 
 （审计结论以推送前实跑 audit.sh 输出为准，追加于本表；README 不承载审计记录。）
 
