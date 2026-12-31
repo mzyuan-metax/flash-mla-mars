@@ -6,11 +6,13 @@
 
 FlashMLA 是 DeepSeek 的 MLA（Multi-head Latent Attention）高效解码 kernel 库，
 为 paged-KV 缓存组织的大模型推理（DeepSeek-V3/R1 系）提供高性能 MLA 解码注意力。
-本仓库是其 Mars HTHPCC（hpcc）源码移植版：保持 FlashMLA 算法与 Python 接口
-（`get_mla_metadata` / `flash_mla_with_kvcache` / `flash_mla_sparse_fwd`），实现
-承载于 FlashAttention-2（2.6.3）内核基座 + hctlass（SDK 的 CUTLASS 移植库），
-适配 hpcc 工具链（`htcc` 编译器 + `cu-bridge` CUDA 兼容层），并已在真实 Mars GPU
-上完成编译与功能验证。
+本仓库是其 Mars HTHPCC（hpcc）源码移植版：
+
+1. 保持 FlashMLA 算法与 Python 接口
+   （`get_mla_metadata` / `flash_mla_with_kvcache` / `flash_mla_sparse_fwd`）。
+2. 实现承载于 FlashAttention-2（2.6.3）内核基座 + hctlass（SDK 的 CUTLASS 移植库）。
+3. 适配 hpcc 工具链（`htcc` 编译器 + `cu-bridge` CUDA 兼容层）。
+4. 已在真实 Mars GPU 上完成编译与功能验证。
 
 > 上游源：[deepseek-ai/FlashMLA](https://github.com/deepseek-ai/FlashMLA)（MIT）。
 > 本移植源码基线为该谱系的 FlashAttention-2 2.6.3 + hctlass 实现线；详见
@@ -21,6 +23,8 @@ FlashMLA 是 DeepSeek 的 MLA（Multi-head Latent Attention）高效解码 kerne
 | 分支 | 上游版本 | 特性要点 |
 |---|---|---|
 | `main` | 1.0.1 | MLA paged-KV 解码 kernel（dense + sparse）、fp16/bf16、MTP ≥ 1、paged kvcache block size = 2^n；真卡功能验证完成 |
+
+> 版本线与发布标识（含 SDK 版本）见 [AGENTS.md](AGENTS.md) 与 tags；本节只记上游版本。
 
 ## 2. 特性
 
@@ -50,10 +54,10 @@ FlashMLA 是 DeepSeek 的 MLA（Multi-head Latent Attention）高效解码 kerne
 
 核心能力：
 
-- 面向 LLM 推理的高性能 MLA 解码注意力（DeepSeek-V3/R1 式 latent attention：
-  d_qk = 576 吸收式 latent，d_v = 512）
-- token 级稀疏注意力（DSA 式），覆盖 decode 与 prefill
-- split-KV 调度 + tile 调度元数据，支撑长上下文解码
+1. 面向 LLM 推理的高性能 MLA 解码注意力（DeepSeek-V3/R1 式 latent attention：
+   d_qk = 576 吸收式 latent，d_v = 512）
+2. token 级稀疏注意力（DSA 式），覆盖 decode 与 prefill
+3. split-KV 调度 + tile 调度元数据，支撑长上下文解码
 
 **测试覆盖情况**（清单见 [mars/reports/](mars/reports/)；复现 `bash mars/tests/run_all.sh`）：
 
@@ -143,11 +147,11 @@ Demo 案例清单见 [mars/samples/README.md](mars/samples/README.md)；详细�
 
 ## 9. Release 情况
 
-各版本以 tag 发布（源码发布，wheel 由 setup.py 构建产出）；见
-[Releases](https://github.com/mzyuan-metax/flash-mla-mars/releases) 页。
-许可与引用：[LICENSE](LICENSE)（MIT）。FlashMLA 算法谱系 © DeepSeek；上游出处
-[deepseek-ai/FlashMLA](https://github.com/deepseek-ai/FlashMLA)，灵感来源
-[FlashAttention](https://github.com/Dao-AILab/flash-attention) 与 CUTLASS。
+1. 各版本以 tag 发布（源码发布，wheel 由 setup.py 构建产出）；见
+   [Releases](https://github.com/mzyuan-metax/flash-mla-mars/releases) 页。
+2. 许可与引用：[LICENSE](LICENSE)（MIT）。FlashMLA 算法谱系 © DeepSeek；上游出处
+   [deepseek-ai/FlashMLA](https://github.com/deepseek-ai/FlashMLA)，灵感来源
+   [FlashAttention](https://github.com/Dao-AILab/flash-attention) 与 CUTLASS。
 
 ## 免责声明
 
